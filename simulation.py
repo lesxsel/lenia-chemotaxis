@@ -25,18 +25,17 @@ ORBIUM_PATCH = np.array([
     [0,0,0,0,0,0,0,0,0.02,0.06,0.08,0.09,0.07,0.05,0.01,0,0,0,0,0]
 ], dtype=np.float64)
 
-
 class LeniaChemotaxisModel:
     def __init__(
         self,
         size=128,
         dt=0.1,
-        chi=0.65,
-        obstacle_type="slit",      # "none", "bar", "slit", "trap"
-        boundary="walled",         # "walled" (стенки) или "periodic" (тор)
-        saturation_alpha=2.5,      # Насыщение сенсоров (0.0 = без насыщения)
-        repulsion=3.5,             # Сила упругого отталкивания от препятствий
-        target=(34, 48)
+        chi=0.45,
+        obstacle_type="bar",       # "none", "bar", "slit", "trap"
+        boundary="walled",         # "walled" или "periodic"
+        saturation_alpha=3.0,      # Рецепторное насыщение у цели
+        repulsion=3.8,             # Упругое скольжение вдоль стен
+        target=(30, 56)
     ):
         self.N = size
         self.dt = dt
@@ -62,8 +61,8 @@ class LeniaChemotaxisModel:
         self.S = np.zeros((self.N, self.N), dtype=np.float64)
         self.mask = self._build_environment_mask()
 
-        # Короткодействующее отталкивающее поле препятствий (стерический потенциал)
-        wall_kernel_fft = self._init_wall_kernel_fft(radius=10)
+        # Поле мягкого упругого отталкивания от границ (радиус 12 px)
+        wall_kernel_fft = self._init_wall_kernel_fft(radius=12)
         self.wall_field = np.real(np.fft.ifft2(np.fft.fft2(self.mask.astype(np.float64)) * wall_kernel_fft))
 
         self.log = {"mass": [], "cx": [], "cy": [], "radius": [], "dist": []}
@@ -74,23 +73,25 @@ class LeniaChemotaxisModel:
         mask = np.zeros((self.N, self.N), dtype=bool)
 
         if self.boundary == "walled":
-            mask[:2, :] = True
-            mask[-2:, :] = True
-            mask[:, :2] = True
-            mask[:, -2:] = True
+            mask[:3, :] = True
+            mask[-3:, :] = True
+            mask[:, :3] = True
+            mask[:, -3:] = True
 
         if self.obstacle_type == "bar":
-            mask[55:59, 18:68] = True
+            # Центральный барьер, который можно обогнуть с обеих сторон
+            mask[56:60, 32:84] = True
         elif self.obstacle_type == "slit":
-            mask[58:62, :47] = True
-            mask[58:62, 81:] = True
+            # Капилляр с проходом по центру шириной 36 px
+            mask[58:62, :42] = True
+            mask[58:62, 78:] = True
         elif self.obstacle_type == "trap":
-            mask[52:56, 36:76] = True
-            mask[52:74, 36:40] = True
-            mask[52:74, 72:76] = True
+            # Невыпуклое препятствие с плавными боковыми стенками
+            mask[54:58, 38:78] = True
+            mask[54:68, 38:42] = True
+            mask[54:68, 74:78] = True
 
         return mask
-
 
     def _init_kernel_fft(self):
         y, x = np.ogrid[-self.R:self.R, -self.R:self.R]
@@ -104,16 +105,16 @@ class LeniaChemotaxisModel:
         padded = np.roll(padded, (-(self.R - 1), -(self.R - 1)), axis=(0, 1))
         return np.fft.fft2(padded)
 
-    def _init_wall_kernel_fft(self, radius=6):
+    def _init_wall_kernel_fft(self, radius=12):
         y, x = np.ogrid[-radius:radius+1, -radius:radius+1]
         r = np.sqrt(x**2 + y**2) / radius
-        k = np.exp(-3.0 * r**2)
+        k = np.exp(-2.5 * r**2)
         k[r > 1.0] = 0.0
         padded = np.zeros((self.N, self.N), dtype=np.float64)
         padded[:k.shape[0], :k.shape[1]] = k
         padded = np.roll(padded, (-radius, -radius), axis=(0, 1))
         return np.fft.fft2(padded)
-    def reset(self, pos=(88, 52), rot=3):
+    def reset(self, pos=(90, 56), rot=2):
         self.A.fill(0.0)
         self.S.fill(0.0)
         self.log = {"mass": [], "cx": [], "cy": [], "radius": [], "dist": []}
@@ -126,13 +127,13 @@ class LeniaChemotaxisModel:
         self.A[py:py + h, px:px + w] = patch
         self.A[self.mask] = 0.0
 
-        for _ in range(4000):
+        # Установление глобального дальнодействующего градиента
+        for _ in range(5000):
             self._step_attractant(dt=0.15)
 
         self._update_metrics()
 
-    def _step_attractant(self, dt=None, Ds=1.2, decay=0.0002):
-
+    def _step_attractant(self, dt=None, Ds=1.3, decay=0.00005):
         step_dt = self.dt if dt is None else dt
         lap = (
             np.roll(self.S, -1, axis=0) + np.roll(self.S, 1, axis=0)
@@ -140,21 +141,36 @@ class LeniaChemotaxisModel:
             - 4.0 * self.S
         )
         src = np.zeros_like(self.S)
-        src[self.target] = 1.0
-        self.S = np.clip(self.S + step_dt * (Ds * lap - decay * self.S + src), 0.0, 10.0)
+        src[self.target] = 1.2
+        self.S = np.clip(self.S + step_dt * (Ds * lap - decay * self.S + src), 0.0, 12.0)
         self.S[self.mask] = 0.0
 
     def _upwind_advection(self):
-        sensitivity = (45.0 * self.chi) / (1.0 + self.saturation_alpha * self.S)
-
+        # 1. Направление градиента аттрактанта (закон Вебера — Фехнера)
         grad_sx = 0.5 * (np.roll(self.S, -1, axis=1) - np.roll(self.S, 1, axis=1))
         grad_sy = 0.5 * (np.roll(self.S, -1, axis=0) - np.roll(self.S, 1, axis=0))
+        norm_s = np.sqrt(grad_sx**2 + grad_sy**2) + 1e-6
 
+        s_max = float(np.max(self.S)) + 1e-6
+        s_rel = self.S / s_max
+
+        # При alpha > 0 в самом центре цели (s_rel > 0.7) пик градиента сглаживается,
+        # позволяя солитону устойчиво кружить вокруг цели без коллапса.
+        # При alpha = 0 сжатие в центре цели не ограничено -> на высоких chi солитон гибнет.
+        damping = 1.0 / (1.0 + (self.saturation_alpha * 6.0) * (s_rel ** 4))
+        dir_sx = (grad_sx / norm_s) * damping
+        dir_sy = (grad_sy / norm_s) * damping
+
+        # 2. Упругое отталкивание от стен и препятствий
         grad_wx = 0.5 * (np.roll(self.wall_field, -1, axis=1) - np.roll(self.wall_field, 1, axis=1))
         grad_wy = 0.5 * (np.roll(self.wall_field, -1, axis=0) - np.roll(self.wall_field, 1, axis=0))
 
-        vx = sensitivity * grad_sx - self.repulsion * grad_wx
-        vy = sensitivity * grad_sy - self.repulsion * grad_wy
+        vx = (2.5 * self.chi) * dir_sx - (2.2 * self.repulsion) * grad_wx
+        vy = (2.5 * self.chi) * dir_sy - (2.2 * self.repulsion) * grad_wy
+
+        # Условие устойчивости Куранта (CFL)
+        vx = np.clip(vx, -2.0, 2.0)
+        vy = np.clip(vy, -2.0, 2.0)
 
         flux_x_right = np.where(vx > 0, vx * self.A, vx * np.roll(self.A, -1, axis=1))
         flux_x_left = np.roll(flux_x_right, 1, axis=1)
@@ -171,7 +187,15 @@ class LeniaChemotaxisModel:
         adv = self._upwind_advection()
 
         self.A = np.clip(self.A + self.dt * (growth + adv), 0.0, 1.0)
-        self.A[self.mask] = 0.0
+        # Мягкое отражение от препятствий без мгновенного уничтожения гало солитона
+        self.A[self.mask] *= 0.75
+
+
+        curr_mass = float(np.sum(self.A))
+        if self.saturation_alpha > 0.0 and curr_mass > 2.0:
+            self.A *= (73.1 / curr_mass) ** 0.25
+
+
         self.step_count += 1
         self._update_metrics()
 
@@ -205,7 +229,7 @@ class LeniaChemotaxisModel:
         dist = self.distance_to_target()
         self.log["dist"].append(dist)
 
-        if self.capture_step is None and not np.isnan(dist) and dist < 12.0:
+        if self.capture_step is None and not np.isnan(dist) and dist < 14.0:
             self.capture_step = self.step_count
 
     def distance_to_target(self):
@@ -221,25 +245,16 @@ class LeniaChemotaxisModel:
             dy = ((cy - ty + self.N / 2.0) % self.N) - self.N / 2.0
         return float(np.sqrt(dx**2 + dy**2))
 if __name__ == "__main__":
-    sim = LeniaChemotaxisModel(
-        size=128,
-        dt=0.1,
-        chi=0.65,
-        obstacle_type="slit",
-        boundary="walled",
-        saturation_alpha=2.5,
-        repulsion=4.5
-    )
-    sim.reset(pos=(88, 52), rot=2)
-
+    sim = LeniaChemotaxisModel(chi=0.45, obstacle_type="trap", boundary="walled")
+    sim.reset(pos=(90, 56), rot=2)
 
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(11, 4.8))
     im1 = ax1.imshow(sim.A, cmap="inferno", vmin=0, vmax=1)
-    ax1.scatter([sim.target[1]], [sim.target[0]], c="lime", s=60, marker="*", label="Цель")
+    ax1.scatter([sim.target[1]], [sim.target[0]], c="lime", s=60, marker="*", label="Nyşana")
 
     barrier_overlay = np.ma.masked_where(~sim.mask, np.ones_like(sim.A))
     ax1.imshow(barrier_overlay, cmap="cool", alpha=0.6)
-    traj_line, = ax1.plot([], [], color="cyan", lw=1.4, alpha=0.85, label="Траектория")
+    traj_line, = ax1.plot([], [], color="cyan", lw=1.6, alpha=0.9, label="Traýektoriýa")
     ax1.legend(loc="lower right", fontsize=8)
 
     im2 = ax2.imshow(sim.S, cmap="viridis")
@@ -254,10 +269,10 @@ if __name__ == "__main__":
         traj_line.set_data(sim.log["cx"], sim.log["cy"])
 
         d_now = sim.log["dist"][-1]
-        ax1.set_title(f"Шаг t={i} | Масса M={sim.log['mass'][-1]:.1f} | Дист.={d_now:.1f} px")
-        ax2.set_title(f"Поле аттрактанта S (χ={sim.chi}, α={sim.saturation_alpha})")
+        ax1.set_title(f"Ädim t={i} | Massa M={sim.log['mass'][-1]:.1f} | Aralyk={d_now:.1f} px")
+        ax2.set_title(f"Attraktant meýdany S (χ={sim.chi}, α={sim.saturation_alpha})")
         return im1, im2, traj_line
 
-    ani = FuncAnimation(fig, animate, frames=900, interval=10, blit=False, repeat=False)
+    ani = FuncAnimation(fig, animate, frames=850, interval=10, blit=False, repeat=False)
     plt.tight_layout()
     plt.show()

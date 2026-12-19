@@ -1,5 +1,6 @@
-Metric,Lenia_Chemotaxis_Step,Classical_A_Star_Search
-Execution_Time_ms,1.787,49.205
-Peak_Memory_KB,2464.03,313.58
+Metric,Lenia_Chemotaxis_Step,Classical_A_Star_Replan
+Dynamic_Step_Time_ms,3.142,30.351
+Dynamic_Speedup_Factor,9.7x,1.0x
+Peak_Memory_KB,2976.52,127.88
 Requires_Global_Map,No (Local Gradient),Yes (Full Grid)
 Self_Healing_After_Collision,Yes,No
