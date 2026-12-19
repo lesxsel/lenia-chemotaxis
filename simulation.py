@@ -157,7 +157,8 @@ class LeniaChemotaxisModel:
         # При alpha > 0 в самом центре цели (s_rel > 0.7) пик градиента сглаживается,
         # позволяя солитону устойчиво кружить вокруг цели без коллапса.
         # При alpha = 0 сжатие в центре цели не ограничено -> на высоких chi солитон гибнет.
-        damping = 1.0 / (1.0 + (self.saturation_alpha * 1.8) * (s_rel ** 4))
+        damping = 1.0 / (1.0 + (self.saturation_alpha * 0.4) * (s_rel ** 4))
+
 
         dir_sx = (grad_sx / norm_s) * damping
         dir_sy = (grad_sy / norm_s) * damping
