@@ -127,8 +127,8 @@ def experiment_topologies_monte_carlo():
     titles = {
         "none": "Erkin gurşaw",
         "bar": "Tekiz päsgelçilik",
-        "slit": "Dar kapillýar (yş)",
-        "trap": "U-görnüşli duzak"
+        "slit": "Dar kapillýar",
+        "trap": "U-görnüşli päsgelçilik"
     }
 
     start_positions = [
