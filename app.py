@@ -10,7 +10,6 @@ st.set_page_config(
     layout="wide"
 )
 
-# Единый монохромный академический стиль (Deep Slate & Ice Blue)
 st.markdown("""
 <style>
     .stApp { background-color: #090D16; color: #E2E8F0; }
@@ -23,7 +22,6 @@ st.markdown("""
         border-radius: 8px;
     }
     h1 { font-size: 1.65rem !important; font-weight: 600 !important; color: #F8FAFC !important; letter-spacing: -0.01em; }
-    /* Перекраска ползунков и активных вкладок из красного в монохромный голубой */
     div[data-baseweb="slider"] div[role="slider"] { background-color: #38BDF8 !important; }
     div[data-baseweb="slider"] div[data-testid="stThumbValue"] { color: #38BDF8 !important; }
     button[data-baseweb="tab"][aria-selected="true"] { color: #38BDF8 !important; border-bottom-color: #38BDF8 !important; }
@@ -56,14 +54,14 @@ obstacle_type = obstacle_map[selected_label]
 chi = st.sidebar.slider("Hemotaksis duýgurlygy (χ):", 0.0, 1.0, 0.90, step=0.05)
 alpha = st.sidebar.slider(
     "Reseptor doýgunlygy (α):", 0.0, 4.0, 2.5, step=0.5,
-    help="α = 0 bolanda nyşananyň ýanynda kollaps (dargama) ýüze çykýar. α > 0 bolanda soliton durnukly saklanýar."
+    help="α = 0 bolanda nyşanyň ýanynda kollaps (dargama) ýüze çykýar. α > 0 bolanda soliton durnukly saklanýar."
 )
-steps_total = st.sidebar.slider("Simulýasiýa ädimleriniň sany:", 200, 900, 600, step=50)
+steps_total = st.sidebar.slider("Simulýasiýa ädimleriniň sany:", 200, 900, 800, step=50)
 start_x = st.sidebar.slider("Başlangyç X koordinatasy:", 26, 84, 56, step=2)
 start_y = st.sidebar.slider("Başlangyç Y koordinatasy:", 76, 88, 84, step=2)
 
 run_btn = st.sidebar.button("Simulýasiýany başlat", type="primary", use_container_width=True)
-# Монохромные палитры, бесшовно сливающиеся с фоном #090D16
+
 CMAP_ORGANISM = LinearSegmentedColormap.from_list(
     "mono_org", ["#090D16", "#1E293B", "#0284C7", "#38BDF8", "#F8FAFC"]
 )
@@ -81,7 +79,7 @@ def style_scientific_ax(ax, title):
 
 tab1, tab2, tab3 = st.tabs([
     "Janly Simulýasiýa",
-    "Ylmy Grafiklar (300 DPI)",
+    "Grafiklar (300 DPI)",
     "A* bilen Deňeşdirme"
 ])
 
@@ -111,12 +109,11 @@ with tab1:
             if step_i % 25 == 0 or step_i == steps_total:
                 progress_bar.progress(step_i / steps_total)
 
-                # Левый график: Организм A
                 fig1, ax1 = plt.subplots(figsize=(5.2, 4.4), facecolor="#090D16")
                 ax1.imshow(sim.A, cmap=CMAP_ORGANISM, vmin=0, vmax=1)
                 ax1.imshow(barrier_overlay, cmap=CMAP_WALL, alpha=0.95)
                 ax1.plot(sim.log["cx"], sim.log["cy"], color="#7DD3FC", lw=1.6, alpha=0.85, label="Traýektoriýa")
-                ax1.scatter([sim.target[1]], [sim.target[0]], c="#F8FAFC", edgecolors="#0284C7", linewidths=1.2, s=85, marker="D", zorder=5, label="Nyşana")
+                ax1.scatter([sim.target[1]], [sim.target[0]], c="#F8FAFC", edgecolors="#0284C7", linewidths=1.2, s=85, marker="D", zorder=5, label="Nyşan")
                 style_scientific_ax(ax1, f"Organizm A (Ädim t = {step_i})")
                 leg1 = ax1.legend(loc="lower right", fontsize=8, facecolor="#0F172A", edgecolor="#1E293B")
                 for text in leg1.get_texts():
@@ -124,7 +121,6 @@ with tab1:
                 plot_spot1.pyplot(fig1)
                 plt.close(fig1)
 
-                # Правый график: Поле аттрактанта S
                 fig2, ax2 = plt.subplots(figsize=(5.2, 4.4), facecolor="#090D16")
                 ax2.imshow(sim.S, cmap=CMAP_FIELD)
                 ax2.imshow(barrier_overlay, cmap=CMAP_WALL, alpha=0.95)
@@ -145,12 +141,19 @@ with tab1:
         m1.metric("Iň kiçi aralyk (d_min)", f"{min_d:.2f} px")
         m2.metric("Soňky massa M(T)", f"{final_m:.1f}")
         m3.metric("Ýetiş ädimi", f"{sim.capture_step}" if sim.capture_step else "—")
-        m4.metric("Netije", "Üstünlikli" if is_success else "Dargady / Ýetmedi")
+        if final_m <= 40.0:
+            status_text = "Dargady"
+        elif min_d < 14.0:
+            status_text = "Üstünlikli"
+        else:
+            status_text = "Ýetmedi (wagt az)"
+        m4.metric("Netije", status_text)
+
 
         st.subheader("Wagtyň dowamynda dinamika")
         fig_dyn, (ax_d1, ax_d2) = plt.subplots(1, 2, figsize=(11, 3.0), facecolor="#090D16")
         ax_d1.plot(sim.log["dist"], color="#38BDF8", lw=2)
-        ax_d1.axhline(14.0, color="#64748B", linestyle="--", lw=1.1, label="Nyşana çägi (14 px)")
+        ax_d1.axhline(14.0, color="#64748B", linestyle="--", lw=1.1, label="Nyşan çägi (14 px)")
         style_scientific_ax(ax_d1, "Nyşana çenli aralyk d(t)")
         ax_d1.set_xlabel("Ädim (t)", color="#64748B")
         ax_d1.set_ylabel("Aralyk (px)", color="#64748B")
@@ -188,10 +191,18 @@ with tab3:
     try:
         df_bench = pd.read_csv("benchmark_summary.csv")
         st.table(df_bench)
-    except Exception:
-        st.write("`benchmark_summary.csv` tapylmady.")
 
-    st.info(
-        "Esasy netije: Dinamiki üýtgeýän gurşawda Lenia-hemotaksis bir ädimi 3.14 ms wagtyň içinde hasaplaýar, "
-        "bu bolsa nusgawy A* algoritminiň ýoly täzeden gurmagyndan (30.35 ms) 9.7 esse çaltdyr we global kartany talap etmeýär."
-    )
+        lenia_ms = float(df_bench.iloc[0, 1])
+        astar_ms = float(df_bench.iloc[0, 2])
+        speedup = astar_ms / lenia_ms if lenia_ms > 0 else 0.0
+
+        st.info(
+            f"Esasy netije: Dinamiki üýtgeýän gurşawda Lenia-hemotaksis bir ädimi {lenia_ms:.2f} ms wagtyň içinde hasaplaýar, "
+            f"bu bolsa nusgawy A* algoritminiň ýoly täzeden gurmagyndan ({astar_ms:.2f} ms) {speedup:.1f} esse çaltdyr "
+            "we global kartany talap etmeýär."
+        )
+    except FileNotFoundError:
+        st.warning("`benchmark_summary.csv` faýly tapylmady. Ilki `python experiment.py` işlediň.")
+    except Exception as e:
+        st.error(f"Maglumatlary okamakda ýalňyşlyk ýüze çykdy: {e}")
+
